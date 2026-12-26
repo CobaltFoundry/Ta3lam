@@ -307,7 +307,7 @@ async function sendReminders(env) {
   const rows = await env.DB.prepare(
     `SELECT tg_id, streak, last_active_date FROM users
      WHERE reminder_hour = ? AND (last_active_date IS NULL OR last_active_date < ?)
-       AND (last_reminded_date IS NULL OR last_reminded_date < ?) LIMIT 500`
+       AND (last_reminded_date IS NULL OR last_reminded_date < ?) LIMIT 45` // الخطة المجانية: ٥٠ طلبًا خارجيًا كحد أقصى للتشغيلة
   ).bind(hour, today, today).all();
   for (const u of rows.results || []) {
     const text = u.streak > 1
@@ -318,7 +318,7 @@ async function sendReminders(env) {
       reply_markup: { inline_keyboard: [[{ text: "افتح التطبيق", web_app: { url: env.APP_URL } }]] },
     });
     await env.DB.prepare("UPDATE users SET last_reminded_date = ?, reminder_hour = CASE WHEN ? THEN reminder_hour ELSE NULL END WHERE tg_id = ?")
-      .bind(today, res && res.ok ? 1 : 0, u.tg_id).run(); // مستخدم حظر البوت → نوقف تذكيره
+      .bind(today, res && res.error_code === 403 ? 0 : 1, u.tg_id).run(); // نوقف التذكير فقط لمن حظر البوت (403) لا للأعطال المؤقتة
   }
 }
 

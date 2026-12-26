@@ -178,6 +178,9 @@ export function meView(c) {
     h("section", { class: "set" }, h("h2", {}, t.language), seg(Object.entries(t.langNames), lang, (v) => c.onSetting({ ui_lang: v }))),
     h("section", { class: "set" }, h("h2", {}, t.theme), themes),
     h("section", { class: "set" }, h("h2", {}, t.vibration), seg([[true, t.on], [false, t.offV]], c.hapticOn, (v) => c.onHaptic(v))),
+    h("section", { class: "set" }, h("h2", {}, t.sounds), seg([[true, t.on], [false, t.offV]], c.soundOn, (v) => c.onSound(v))),
+    h("section", { class: "set" }, h("h2", {}, t.ambient), h("select", { class: "select", "aria-label": t.ambient, onchange: (e) => c.onAmbient(e.target.value) },
+      Object.entries(t.ambientNames).map(([k, label]) => h("option", { value: k, selected: c.ambient === k }, label)))),
     h("section", { class: "set" }, h("h2", {}, t.reminder), hours),
     c.isDemo ? h("p", { class: "demo-banner", role: "note" }, t.demoBanner) : null,
     c.build ? h("p", { class: "lead small", style: "text-align:center;opacity:.6;direction:ltr" }, "v " + c.build) : null);
@@ -196,12 +199,18 @@ export function onboardingView(c) {
     card("learner", t.trackLearner, t.trackLearnerSub, "ltr"));
 }
 
+// قصاصات احتفال خفيفة (CSS فقط؛ تختفي مع تقليل الحركة)
+const CONFETTI = ["var(--gold)", "var(--primary)", "var(--flame)"];
+const confetti = () => h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 36 }, (_, k) =>
+  h("i", { style: { left: `${(k * 37) % 100}%`, background: CONFETTI[k % 3], animationDelay: `${(k % 9) * 0.09}s`, animationDuration: `${1.8 + (k % 5) * 0.25}s` } })));
+
 // ───────────── شاشة النتيجة ─────────────
 export function resultView(c) {
   const { t, lang, res, onAction } = c;
   const mood = res.decision === "pass" ? "cheer" : res.decision === "review" ? "happy" : "think";
   const msg = res.decision === "pass" ? t.resPass : res.decision === "review" ? t.resReview : t.resRepeat;
   const root = h("div", { class: "result", dir: c.dir });
+  if (res.decision === "pass") root.append(confetti());
   root.append(
     h("button", { class: "icon-btn", type: "button", "aria-label": t.shareLbl, style: "position:absolute;top:14px;right:14px;z-index:2", onclick: c.onShare }, icon("share", 22, "var(--primary-d)")),
     h("div", { class: "res-body" },

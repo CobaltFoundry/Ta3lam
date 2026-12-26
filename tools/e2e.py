@@ -164,7 +164,7 @@ def main():
             page.locator(".swatch").nth(0).click()
             page.locator(".nav-btn").nth(3).click()
             page.wait_for_selector(".badges .bd-item")
-            check(page.locator(".bd-item").count() == 24, "badges screen lists 24 badges")
+            check(page.locator(".bd-item").count() == 27, "badges screen lists 27 badges")
             check(page.locator(".bd-item.on").count() >= 1, "earned badge shown as unlocked")
             page.locator(".nav-btn").nth(2).click()
             page.screenshot(path=f"{SHOTS}/09-progress.png")

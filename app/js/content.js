@@ -15,7 +15,7 @@ export async function loadLesson(id) {
   if (!lessonCache.has(key)) {
     lessonCache.set(key, (tr ? getJson(`content/lessons/${id}.${tr}.json`).catch(() => getJson(`content/lessons/${id}.json`)) : getJson(`content/lessons/${id}.json`)));
   }
-  return lessonCache.get(key);
+  return lessonCache.get(key).catch((e) => { lessonCache.delete(key); throw e; }); // لا نحتفظ بالفشل
 }
 
 export const lessonOfQuestion = (qid) => qid.slice(0, qid.lastIndexOf("_"));
@@ -42,8 +42,9 @@ export async function unitTestQuestions(unit, count = 15) {
 }
 
 /** الاختبار النهائي: سؤال واحد عشوائي من اختبار درس عشوائي في كل وحدة من وحدات المسار. */
-export async function finalExamQuestions(track) {
-  const units = track.levels.flatMap((lv) => lv.units).filter((u) => !u.final && u.lessons.length);
+export async function finalExamQuestions(track, upToLevel) {
+  const end = track.levels.findIndex((lv) => lv.id === upToLevel);
+  const units = (end < 0 ? track.levels : track.levels.slice(0, end + 1)).flatMap((lv) => lv.units).filter((u) => !u.final && u.lessons.length);
   const qs = await Promise.all(units.map(async (u) => {
     const l = await loadLesson(u.lessons[Math.floor(Math.random() * u.lessons.length)].id);
     return l.quiz[Math.floor(Math.random() * l.quiz.length)];
@@ -57,8 +58,9 @@ const PER_UNIT = 4, MAX_UNITS = 6;
 /** خطة اختبار تحديد المستوى: عدة وحدات موزّعة على المسار بالتساوي، ولكل وحدة 4 أسئلة من اختبارات دروسها بالتناوب. */
 export async function placementPlan(track) {
   const units = track.levels.flatMap((lv) => lv.units);
-  const idx = units.length <= MAX_UNITS ? units.map((_, i) => i)
-    : Array.from({ length: MAX_UNITS }, (_, k) => Math.round((k * (units.length - 1)) / (MAX_UNITS - 1)));
+  const tested = units.map((u, i) => (u.lessons.length ? i : -1)).filter((i) => i >= 0); // الاختبار النهائي بلا دروس
+  const idx = tested.length <= MAX_UNITS ? tested
+    : Array.from({ length: MAX_UNITS }, (_, k) => tested[Math.round((k * (tested.length - 1)) / (MAX_UNITS - 1))]);
   const shuf = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   return Promise.all(idx.map(async (i) => {
     const u = units[i];

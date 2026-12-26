@@ -231,7 +231,18 @@ html[dir="rtl"] .bubble::before { transform: rotate(-45deg); }
 
 .toast { position: fixed; bottom: calc(100px + env(safe-area-inset-bottom)); inset-inline: 20px; margin: 0 auto; max-width: 360px; background: var(--text); color: var(--bg); border-radius: 14px; padding: 12px 16px; font-weight: 700; text-align: center; z-index: 50; animation: rise 0.2s; }
 
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* حياة خفيفة */
+.mascot { animation: float 3.2s ease-in-out infinite; }
+@keyframes float { 50% { transform: translateY(-4px); } }
+.choice:active:not(:disabled) { transform: translateY(2px); }
+.choice.right { animation: yes 0.35s ease-out; }
+@keyframes yes { 40% { transform: scale(1.03); } }
+.choice.wrong { animation: no 0.35s; }
+@keyframes no { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+.confetti i { position: absolute; top: -14px; width: 8px; height: 13px; border-radius: 2px; opacity: 0; animation: fall 2s ease-in forwards; }
+@keyframes fall { 0% { opacity: 1; transform: translateY(0) rotate(0); } 100% { opacity: 0; transform: translateY(70vh) rotate(540deg); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .confetti { display: none; } }
 
 .place-card { background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 14px 16px; margin: 6px 0 14px; display: flex; flex-direction: column; gap: 8px; }
 .place-card h2 { margin: 0; font-size: 18px; }

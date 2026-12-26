@@ -14,7 +14,7 @@ export const BADGE_GROUPS = ["streak", "progress", "mastery", "volume", "surpris
 export const BADGES = [
   { id: "streak3", group: "streak" }, { id: "streak7", group: "streak" }, { id: "streak30", group: "streak" }, { id: "streak100", group: "streak" }, { id: "goal", group: "streak" },
   { id: "first", group: "progress" }, { id: "lvl1", group: "progress" }, { id: "lvl2", group: "progress" }, { id: "lvl3", group: "progress" },
-  { id: "lvl4", group: "progress" }, { id: "lvl5", group: "progress" }, { id: "lvl6", group: "progress" }, { id: "final", group: "progress" },
+  { id: "lvl4", group: "progress" }, { id: "lvl5", group: "progress" }, { id: "lvl6", group: "progress" }, { id: "lvl7", group: "progress" }, { id: "lvl8", group: "progress" }, { id: "lvl9", group: "progress" }, { id: "final", group: "progress" },
   { id: "flawless", group: "mastery" }, { id: "five", group: "mastery" }, { id: "master", group: "mastery" }, { id: "iron", group: "mastery" }, { id: "reviewer", group: "mastery" },
   { id: "c100", group: "volume" }, { id: "c1000", group: "volume" }, { id: "marathon", group: "volume" },
   { id: "owl", group: "surprise" }, { id: "early", group: "surprise" }, { id: "eagle", group: "surprise" },
@@ -112,7 +112,7 @@ export function onLesson(s, ev) {
   if (pass && passedIds.size >= 1) award(s, "first", today, out);
   streakBadges(s, streak, today, out);
   for (const [key, ids] of Object.entries(LEVEL_LESSONS)) {
-    if (ids.length && ids.every((id) => passedIds.has(id))) award(s, "lvl" + key.slice(4), today, out);
+    if (ids.length && ids.every((id) => passedIds.has(id)) && BADGE_IDS.has("lvl" + key.slice(4))) award(s, "lvl" + key.slice(4), today, out);
   }
   if (lessonId === FINAL_ID && total > 0 && correct / total >= PASS_FINAL) award(s, "final", today, out);
   if (s.perfectIds.length >= 1) award(s, "flawless", today, out);

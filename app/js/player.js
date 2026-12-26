@@ -1,6 +1,8 @@
 // مشغّل الدرس: تعلّم ← تدريب ← اختبار. يرجع النتيجة ولا يتصل بالخادم بنفسه.
 import { h, rich, richEl, shuffle, normAnswer } from "./util.js";
 import { icon } from "./mascot.js";
+import { play } from "./sound.js";
+import { telegram } from "./api.js";
 
 const IS_AR_ONLY = (s) => /[؀-ۿ]/.test(s) && !/[A-Za-z]/.test(s);
 
@@ -27,6 +29,8 @@ export function runPlayer(o) {
     const root = h("div", { class: "player", dir });
     document.getElementById("overlay").append(root);
     document.body.classList.add("no-scroll");
+    try { telegram?.enableClosingConfirmation?.(); } catch { /* نسخ قديمة */ }
+    play(o.startSound || "start");
 
     const answers = new Map(); // qid -> correct?
     const orders = new Map(); // qid -> ترتيب الخيارات المخلوط
@@ -36,6 +40,7 @@ export function runPlayer(o) {
     function fresh() { return { selected: null, checked: false, correct: false, value: "", m: null }; }
 
     function done(result) {
+      try { telegram?.disableClosingConfirmation?.(); } catch { /* نسخ قديمة */ }
       root.remove();
       document.body.classList.remove("no-scroll");
       resolve(result);
@@ -57,7 +62,7 @@ export function runPlayer(o) {
     function advance() {
       i++;
       st = fresh();
-      if (i >= steps.length) finish(); else render();
+      if (i >= steps.length) finish(); else { if (steps[i].phase === "teach") play("page"); render(); }
       if (root.isConnected) root.querySelector(".body")?.scrollTo(0, 0);
     }
 
@@ -66,6 +71,7 @@ export function runPlayer(o) {
       st.checked = true;
       st.correct = correct;
       haptic(correct ? "success" : "error");
+      play(correct ? "correct" : "wrong");
     }
 
     // ───────────── الإطار العام ─────────────
@@ -207,10 +213,11 @@ export function runPlayer(o) {
       }));
       function tap(side, k) {
         m.flash = null;
-        if (side === "left") m.sel = m.sel === k ? null : k;
-        else if (m.sel !== null) {
-          if (m.sel === k) { m.done.add(k); m.sel = null; haptic("light"); }
-          else { m.mistakes++; m.flash = k; m.sel = null; haptic("error"); }
+        if (side === "left") { m.sel = m.sel === k ? null : k; play("tap"); }
+        else if (m.sel === null) play("tap");
+        else {
+          if (m.sel === k) { m.done.add(k); m.sel = null; haptic("light"); if (m.done.size < q.pairs.length) play("match"); }
+          else { m.mistakes++; m.flash = k; m.sel = null; haptic("error"); play("wrong"); }
         }
         if (m.done.size === q.pairs.length) record(q, m.mistakes === 0);
         render();

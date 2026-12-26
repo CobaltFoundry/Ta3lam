@@ -8,6 +8,7 @@ import { badgesView, celebrateView } from "./badges.js";
 import { BADGE_GEMS } from "./shared/gamify.js";
 import { T } from "./i18n.js";
 import { h, localDate } from "./util.js";
+import { play, initSound, soundOn, setSound, ambient, setAmbient } from "./sound.js";
 
 const S = { me: null, index: null, tab: "home", busy: false };
 const $ = (id) => document.getElementById(id);
@@ -86,7 +87,8 @@ function ctx() {
   if (!S.me.user.track) return base;
   return {
     ...base, track: trackObj(), nodes: nodesWithState(),
-    onNode: onNode, onStartReview: startReview, onStartDaily: startDaily, onSetting: saveSettings, onGoal, onBuyFreeze, hapticOn: hapticOn(), onHaptic: setHaptic, onPlacement: startPlacement, onShare: openShare,
+    onNode: onNode, onStartReview: startReview, onStartDaily: startDaily, onSetting: saveSettings, onGoal, onBuyFreeze, hapticOn: hapticOn(), onHaptic: setHaptic,
+    soundOn: soundOn(), onSound: (on) => { setSound(on); play("toggle-on"); render(); }, ambient: ambient(), onAmbient: (n) => { setAmbient(n); render(); }, onPlacement: startPlacement, onShare: openShare,
   };
 }
 
@@ -118,6 +120,8 @@ function showError(retry) {
 
 // ───────────── الإعدادات ─────────────
 async function saveSettings(patch) {
+  // لا يستطيع البوت إرسال التذكير دون إذن المراسلة
+  if (Number.isInteger(patch.reminder_hour)) { try { telegram?.requestWriteAccess?.(); } catch { /* نسخ قديمة */ } }
   if (patch.track && !("ui_lang" in patch)) patch = { ...patch, ui_lang: patch.track !== "learner" ? "ar" : learnerLang() };
   try {
     const r = await call("/api/settings", { ...patch, today: today() });
@@ -130,7 +134,7 @@ async function saveSettings(patch) {
 // ───────────── اللعب ─────────────
 async function onNode(n) {
   if (S.busy) return;
-  if (n.state === "locked") { toast(t().lockedToast); haptic("error"); return; }
+  if (n.state === "locked") { toast(t().lockedToast); haptic("error"); play("locked"); return; }
   S.busy = true;
   try {
     if (n.kind === "lesson") await playLesson(n.id, n.title[lang()] || n.title.en);
@@ -165,13 +169,14 @@ function openShare() {
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${enc(BOT_LINK)}`,
     x: `https://twitter.com/intent/tweet?text=${enc(text)}&url=${enc(BOT_LINK)}`,
   };
-  const close = () => { el.remove(); document.body.classList.remove("no-scroll"); };
+  play("open");
+  const close = () => { play("close"); el.remove(); document.body.classList.remove("no-scroll"); };
   const el = shareSheet({
     t: t(), canNative: typeof navigator.share === "function", onClose: close,
     onPick: async (id) => {
-      if (id === "copy") { const ok = await copyText(BOT_LINK); toast(ok ? t().shareCopied : BOT_LINK); }
+      if (id === "copy") { const ok = await copyText(BOT_LINK); if (ok) play("copy"); toast(ok ? t().shareCopied : BOT_LINK); }
       else if (id === "more") { try { await navigator.share({ title: "Ta3lam", text, url: BOT_LINK }); } catch { /* أُلغيت */ } }
-      else openExternal(urls[id]);
+      else { play("share"); openExternal(urls[id]); }
       close();
     },
   });
@@ -190,6 +195,7 @@ async function celebrate(award) {
   const steps = [...(award.newBadges || []).map((id) => ({ kind: "badge", id, gems: BADGE_GEMS })), ...(award.rankUp != null ? [{ kind: "rank", rank: award.rankUp }] : [])];
   for (const st of steps) {
     haptic("success");
+    play(st.kind === "rank" ? "rank" : "badge");
     await new Promise((resolve) => {
       const el = celebrateView({ t: t(), lang: lang(), ...st, onDone: () => { el.remove(); document.body.classList.remove("no-scroll"); resolve(); } });
       $("overlay").append(el);
@@ -205,6 +211,7 @@ async function onBuyFreeze() {
   try {
     const r = await call("/api/shop/freeze", { today: today() });
     adoptMe(r);
+    if (r.result === "ok") play("purchase");
     toast(r.result === "ok" ? t().freezeDone : r.result === "max" ? t().freezeMaxed : t().freezeNoGems);
     render();
   } catch { toast(t().loadError); }
@@ -215,12 +222,24 @@ function showResult(res, extra = {}) {
     const ov = $("overlay");
     const el = resultView({ t: t(), lang: lang(), dir: playerBase().dir, res: { ...res, ...extra }, onShare: openShare, onAction: (a) => { el.remove(); resolve(a); } });
     ov.append(el);
+    play(res.decision === "pass" ? "pass" : "fail");
     document.body.classList.add("no-scroll");
   }).finally(() => document.body.classList.remove("no-scroll"));
 }
 
+const askRetry = () => new Promise((res) => {
+  const msg = t().saveRetry;
+  if (telegram?.showConfirm) telegram.showConfirm(msg, (ok) => res(!!ok)); else res(window.confirm(msg));
+});
+/** نتيجة الدرس لا تضيع عند انقطاع الشبكة: نعرض إعادة المحاولة */
+async function saveResult(path, body) {
+  for (;;) {
+    try { return await call(path, body); } catch (e) { console.error(e); if (!(await askRetry())) throw e; }
+  }
+}
+
 async function submit(lessonId, r) {
-  const resp = await call("/api/lesson/complete", { lessonId, total: r.total, correct: r.correct, wrongIds: r.wrongIds, today: today(), hour: new Date().getHours() });
+  const resp = await saveResult("/api/lesson/complete", { lessonId, total: r.total, correct: r.correct, wrongIds: r.wrongIds, today: today(), hour: new Date().getHours() });
   adoptMe(resp);
   await celebrate(resp.award);
   return resp;
@@ -245,7 +264,7 @@ async function playLesson(lessonId, title) {
 
 async function playUnitTest(n) {
   for (;;) {
-    const questions = n.unit.final ? await finalExamQuestions(trackObj()) : await unitTestQuestions(n.unit, 15);
+    const questions = n.unit.final ? await finalExamQuestions(trackObj(), n.level.id) : await unitTestQuestions(n.unit, 15);
     const r = await runPlayer({ ...playerBase(), title: n.unit.final ? t().finalExam : t().unitTest, questions });
     if (!r) return;
     const resp = await submit(n.id, r);
@@ -265,9 +284,10 @@ async function startPlacement() {
     const r = await runPlayer({ ...playerBase(), title: t().placementTitle, questions });
     if (!r) return;
     const out = placementOutcome(track, plan, r.results);
-    const resp = await call("/api/placement", { passedIds: out.passedIds, wrongIds: r.wrongIds, today: today() });
+    const resp = await saveResult("/api/placement", { passedIds: out.passedIds, wrongIds: r.wrongIds, today: today() });
     adoptMe(resp);
     S.tab = "home";
+    play(out.skippedUnits ? "unlock" : "page");
     await new Promise((resolve) => {
       const el = placementResultView({ t: t(), lang: lang(), dir: playerBase().dir, out, onDone: () => { el.remove(); resolve(); } });
       $("overlay").append(el);
@@ -291,7 +311,7 @@ async function startReview() {
     if (!questions.length) { toast(t().reviewNone); return; }
     const r = await runPlayer({ ...playerBase(), title: t().reviewTitle, questions });
     if (!r) return;
-    const resp = await call("/api/review/answer", { results: r.results, today: today() });
+    const resp = await saveResult("/api/review/answer", { results: r.results, today: today() });
     adoptMe(resp);
     await celebrate(resp.award);
     await showResult({ decision: "pass", xp: resp.xp, gems: resp.award?.gained, streak: resp.user.streak, correct: r.correct, total: r.total, weak: [] });
@@ -321,10 +341,10 @@ async function startDaily() {
     }
     const questions = await dailyQuestions(done, today(), 5, seen, poolLevels);
     if (!questions.length) { toast(t().loadError); return; }
-    const r = await runPlayer({ ...playerBase(), title: t().dailyTitle, questions });
+    const r = await runPlayer({ ...playerBase(), title: t().dailyTitle, questions, startSound: "daily" });
     if (!r) return;
     try { localStorage.setItem("ta3lam-daily-seen", JSON.stringify([...seen, ...questions.map((q) => q.id)].slice(-600))); } catch { /* بلا ذاكرة */ }
-    const resp = await call("/api/review/answer", { results: r.results, today: today(), daily: true });
+    const resp = await saveResult("/api/review/answer", { results: r.results, today: today(), daily: true });
     adoptMe(resp);
     await celebrate(resp.award);
     await showResult({ decision: "pass", xp: resp.xp, gems: resp.award?.gained, streak: resp.user.streak, correct: r.correct, total: r.total, weak: [] });
@@ -336,7 +356,8 @@ async function startDaily() {
 
 // ───────────── الإقلاع ─────────────
 async function boot() {
-  if (telegram) { telegram.ready(); telegram.expand(); }
+  if (telegram) { telegram.ready(); telegram.expand(); try { telegram.disableVerticalSwipes?.(); } catch { /* نسخ قديمة */ } }
+  initSound();
   try {
     const [index, me] = await Promise.all([loadIndex(), call("/api/me", { today: today() })]);
     S.index = index;
