@@ -30,7 +30,7 @@ const PASS_FINAL = 0.8;
 
 export const blankState = () => ({
   gems: 0, correct: 0, reviewCorrect: 0, perfectIds: [], lessonsDay: "", lessonsToday: 0,
-  weekKey: "", weekDays: 0, goalDays: 5, goalClaimed: "", freezes: 0, badges: {}, dailyDay: "",
+  weekKey: "", weekDays: 0, goalDays: 5, goalClaimed: "", freezes: 0, badges: {}, dailyDay: "", days: [], frozen: [],
 });
 
 /** يدمج حالة محفوظة (قد تكون ناقصة أو تالفة) في حالة سليمة */
@@ -46,6 +46,8 @@ export function cleanState(raw) {
   s.goalClaimed = typeof raw.goalClaimed === "string" ? raw.goalClaimed : "";
   s.freezes = Math.min(n(raw.freezes), FREEZE_MAX);
   s.dailyDay = typeof raw.dailyDay === "string" ? raw.dailyDay.slice(0, 10) : "";
+  const dates = (v) => (Array.isArray(v) ? v.filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x)).slice(-14) : []);
+  s.days = dates(raw.days); s.frozen = dates(raw.frozen);
   if (raw.badges && typeof raw.badges === "object") for (const [k, v] of Object.entries(raw.badges)) if (BADGE_IDS.has(k)) s.badges[k] = String(v).slice(0, 10);
   return s;
 }
@@ -62,6 +64,7 @@ export function applyFreeze(s, lastDate, today) {
   const gap = Math.round((Date.parse(today) - Date.parse(lastDate)) / 86400000);
   if (gap !== 2) return lastDate;
   s.freezes -= 1;
+  s.frozen = [...s.frozen, addDays(today, -1)].slice(-14);
   return addDays(today, -1);
 }
 
@@ -86,6 +89,7 @@ function volumeBadges(s, today, out) {
 
 /** يسجّل يوم نشاط جديدًا في الأسبوع الحالي، ويمنح هدف الأسبوع */
 function touchDay(s, today, lastActive, out) {
+  if (!s.days.includes(today)) s.days = [...s.days, today].slice(-14);
   const wk = weekStart(today);
   if (s.weekKey !== wk) { s.weekKey = wk; s.weekDays = 0; }
   if (lastActive !== today || s.weekDays === 0) s.weekDays += 1;
@@ -164,5 +168,5 @@ export function setGoal(s, days) {
 export function view(s, today) {
   const cur = weekStart(today) === s.weekKey;
   return { gems: s.gems, freezes: s.freezes, goalDays: s.goalDays, weekDays: cur ? s.weekDays : 0,
-    badges: s.badges, correct: s.correct, perfect: s.perfectIds.length, dailyDone: s.dailyDay === today };
+    badges: s.badges, days: s.days, frozen: s.frozen, correct: s.correct, perfect: s.perfectIds.length, dailyDone: s.dailyDay === today };
 }

@@ -34,6 +34,17 @@ def wait_result(page):
     page.wait_for_selector(".result", timeout=1000)
 
 
+def close_streak(pg):
+    """صفحة السلسلة تظهر بعد نتيجة أول نشاط في اليوم"""
+    pg.wait_for_timeout(350)
+    if pg.locator(".streak-page").count():
+        STREAKS.append(pg.locator(".st-count").inner_text())
+        pg.locator(".streak-page .foot .btn").last.click()
+
+
+STREAKS = []
+
+
 def exact(t): return re.compile(r"^\s*" + re.escape(t) + r"\s*$")
 
 problems = []
@@ -125,7 +136,9 @@ def main():
             check(page.locator(".result .chip").count() >= 2, "result shows xp and gems chips")
             page.screenshot(path=f"{SHOTS}/04-result-pass.png")
             page.locator(".result .btn.primary").click()
+            close_streak(page)
             page.wait_for_selector(".node")
+            check(len(STREAKS) == 1, "streak page shows after the first activity of the day")
             check(page.locator(".node.done").count() == 1, "first node done after pass")
             page.screenshot(path=f"{SHOTS}/05-home-after.png")
 
@@ -139,6 +152,7 @@ def main():
             check(page.locator(".weak-item").count() > 0, "result lists weak points")
             page.screenshot(path=f"{SHOTS}/06-result-fail.png")
             page.locator(".result .btn.ghost").last.click()  # العودة للخريطة
+            close_streak(page)
             page.wait_for_selector(".node")
             check(page.locator(".node.done").count() == 1, "failed lesson stays unpassed")
 
@@ -153,6 +167,7 @@ def main():
             play(page)
             wait_result(page)
             page.locator(".result .btn.primary").click()
+            close_streak(page)
             page.wait_for_selector(".nav")
             check(page.locator(".badge").count() == 0, "review cleared after answering correctly")
 
@@ -186,6 +201,7 @@ def main():
             check("أحسنت" in page.locator(".result").inner_text() or page.locator(".result .res-score").count() == 1, "native lesson completes")
             page.screenshot(path=f"{SHOTS}/12-native-result.png")
             page.locator(".result .btn.primary").click()
+            close_streak(page)
 
             # 7) كل دروس المسار تُلعب بلا أخطاء برمجية (يمشي على كل العقد)
             for _ in range(int(os.environ.get("NATIVE_LOOP","500"))):
@@ -199,6 +215,7 @@ def main():
                 if "Passed" not in page.locator(".result h1").inner_text() and "نجحت" not in page.locator(".result h1").inner_text():
                     check(False, "native chain lesson failed unexpectedly"); break
                 page.locator(".result .btn.primary").click()
+                close_streak(page)
             check(page.locator(".node.locked").count() == 0 and page.locator(".node.current").count() == 0, "native track fully completable (lessons + unit tests)")
             page.screenshot(path=f"{SHOTS}/13-native-done.png")
 
@@ -219,6 +236,7 @@ def main():
                     print("H1:", page.locator(".result h1").inner_text(), "| ERRS:", ERRS[-3:] if "ERRS" in globals() else ""); check(False, "learner chain lesson failed unexpectedly"); break
                 played += 1
                 page.locator(".result .btn.primary").click()
+                close_streak(page)
             check(page.locator(".node.locked").count() == 0 and page.locator(".node.current").count() == 0, f"learner track fully completable ({played} more nodes played)")
             page.screenshot(path=f"{SHOTS}/14-learner-done.png")
 
@@ -238,6 +256,7 @@ def main():
             check(pg.locator(".result h1").count() == 1, "placement result shown")
             pg.screenshot(path=f"{SHOTS}/15-placement-result.png")
             pg.locator(".result .btn.primary").click()
+            close_streak(pg)
             pg.wait_for_selector(".node")
             check(7 <= pg.locator(".node.done").count() < pg.locator(".node").count() - 1, "placement skipped some leading units but not all")
             check(pg.locator(".node.current").count() == 1, "placement leaves exactly one current node")

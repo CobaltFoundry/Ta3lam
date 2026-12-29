@@ -1,14 +1,19 @@
 // عرض الشاشات. دوال نقية تأخذ بيانات ومعالجات وترجع عناصر DOM.
-import { h, svg, num, richEl } from "./util.js";
+import { h, svg, num, richEl, localDate } from "./util.js";
+import { streakStatus } from "./shared/engine.js";
+import { addDays } from "./shared/srs.js";
+import { FREEZE_COST, FREEZE_MAX } from "./shared/gamify.js";
 import { mascot, icon } from "./mascot.js";
 
 const pick = (obj, lang) => obj?.[lang] || obj?.en || obj?.ar || "";
+
+const streakOf = (me) => streakStatus(me.user.streak, me.user.last_active_date, me.gamify?.freezes || 0, localDate()).count;
 
 // ───────────── شريط علوي مشترك ─────────────
 function topStats(c) {
   const { me, t, lang } = c;
   return h("div", { class: "stats" },
-    h("span", { class: "stat", "aria-label": t.streakLbl(num(me.user.streak, lang)) }, icon("flame", 22, "var(--flame-d)", "var(--flame)"), h("b", {}, num(me.user.streak, lang))),
+    h("button", { class: "stat stat-btn", type: "button", "aria-label": t.streakLbl(num(streakOf(me), lang)), onclick: c.onStreak }, icon("flame", 22, "var(--flame-d)", "var(--flame)"), h("b", {}, num(streakOf(me), lang))),
     h("span", { class: "stat", "aria-label": t.xpLbl(num(me.user.xp, lang)) }, icon("star", 22, "var(--gold-d)", "var(--gold)"), h("b", {}, num(me.user.xp, lang))),
     h("span", { class: "stat", "aria-label": `${t.gemsLbl}: ${me.gamify?.gems || 0}` }, icon("gem", 22, "var(--primary-d)", "var(--primary-soft)"), h("b", {}, num(me.gamify?.gems || 0, lang))));
 }
@@ -122,7 +127,7 @@ export function progressView(c) {
   const root = h("div", { class: "screen" }, h("h1", {}, t.progTitle),
     h("div", { class: "stat-grid" },
       card(t.totalXp, num(me.user.xp, lang), icon("star", 26, "var(--gold-d)", "var(--gold)")),
-      card(t.streak, num(me.user.streak, lang), icon("flame", 26, "var(--flame-d)", "var(--flame)")),
+      card(t.streak, num(streakOf(me), lang), icon("flame", 26, "var(--flame-d)", "var(--flame)")),
       card(t.bestStreak, num(me.user.best_streak, lang), icon("flame", 26, "var(--muted)")),
       card(t.lessonsPassed, `${num(passed, lang)}/${num(lessons.length, lang)}`, icon("check", 26, "var(--primary)"))));
   const ring = (pct, size, stroke, cls) => {
@@ -155,13 +160,6 @@ export function meView(c) {
   const seg = (items, active, onpick) => h("div", { class: "seg", role: "group" }, items.map(([val, label]) =>
     h("button", { class: `seg-btn${val === active ? " on" : ""}`, type: "button", "aria-pressed": String(val === active), onclick: () => onpick(val) }, label)));
 
-  const tzOff = -new Date().getTimezoneOffset() / 60; // ساعات
-  const toLocal = (utc) => (((utc + tzOff) % 24) + 24) % 24;
-  const toUtc = (loc) => (((loc - tzOff) % 24) + 24) % 24;
-  const hours = h("select", { class: "select", "aria-label": t.reminder, disabled: c.isDemo, onchange: (e) => c.onSetting({ reminder_hour: e.target.value === "" ? null : Math.round(toUtc(Number(e.target.value))) }) },
-    h("option", { value: "" }, t.off),
-    Array.from({ length: 24 }, (_, k) => h("option", { value: String(k), selected: me.user.reminder_hour !== null && Math.round(toLocal(me.user.reminder_hour)) === k }, t.hourFmt(k))));
-
   const themes = h("div", { class: "swatches" }, ["warm", "night", "sage", "telegram"].map((th) =>
     h("button", { class: `swatch th-${th}${me.user.theme === th ? " on" : ""}`, type: "button", "aria-pressed": String(me.user.theme === th), "aria-label": t.themeNames[th], onclick: () => c.onSetting({ theme: th }) },
       h("span", { class: "sw-dot" }), h("span", { class: "sw-name" }, t.themeNames[th]))));
@@ -181,7 +179,6 @@ export function meView(c) {
     h("section", { class: "set" }, h("h2", {}, t.sounds), seg([[true, t.on], [false, t.offV]], c.soundOn, (v) => c.onSound(v))),
     h("section", { class: "set" }, h("h2", {}, t.ambient), h("select", { class: "select", "aria-label": t.ambient, onchange: (e) => c.onAmbient(e.target.value) },
       Object.entries(t.ambientNames).map(([k, label]) => h("option", { value: k, selected: c.ambient === k }, label)))),
-    h("section", { class: "set" }, h("h2", {}, t.reminder), hours),
     c.isDemo ? h("p", { class: "demo-banner", role: "note" }, t.demoBanner) : null,
     c.build ? h("p", { class: "lead small", style: "text-align:center;opacity:.6;direction:ltr" }, "v " + c.build) : null);
 }
@@ -203,6 +200,48 @@ export function onboardingView(c) {
 const CONFETTI = ["var(--gold)", "var(--primary)", "var(--flame)"];
 const confetti = () => h("div", { class: "confetti", "aria-hidden": "true" }, Array.from({ length: 36 }, (_, k) =>
   h("i", { style: { left: `${(k * 37) % 100}%`, background: CONFETTI[k % 3], animationDelay: `${(k % 9) * 0.09}s`, animationDuration: `${1.8 + (k % 5) * 0.25}s` } })));
+
+// ───────────── صفحة السلسلة ─────────────
+export function streakView(c) {
+  const { t, lang, me, today, celebrating } = c;
+  const g = me.gamify || {};
+  const freezes = g.freezes || 0, gems = g.gems || 0;
+  const { status, count } = streakStatus(me.user.streak, me.user.last_active_date, freezes, today);
+  const lit = status === "done";
+
+  // الأيام المضيئة: المسجلة، ومعها ما تدل عليه السلسلة نفسها (للمستخدمين القدامى)
+  const days = new Set(g.days || []), frozen = new Set(g.frozen || []);
+  if (count && me.user.last_active_date) for (let k = 0, d = me.user.last_active_date; k < Math.min(count, 7); d = addDays(d, -1)) if (!frozen.has(d)) { days.add(d); k++; }
+  const start = addDays(today, -6); // آخر ٧ أيام وتنتهي باليوم
+  const dayName = new Intl.DateTimeFormat(lang, { weekday: "narrow", timeZone: "UTC" });
+  const week = h("div", { class: "st-week" }, Array.from({ length: 7 }, (_, k) => {
+    const d = addDays(start, k);
+    const kind = days.has(d) ? "on" : frozen.has(d) ? "ice" : "";
+    return h("div", { class: `st-day ${kind}${d === today ? " today" : ""}` },
+      h("small", {}, dayName.format(new Date(d + "T00:00:00Z"))),
+      h("i", { "aria-label": d }, kind === "on" ? "✓" : kind === "ice" ? "❄" : ""));
+  }));
+
+  const note = celebrating ? t.stCelebrate : t.stNote[status];
+  const full = freezes >= FREEZE_MAX, short = gems < FREEZE_COST;
+  const buy = full ? null : h("button", { class: `btn ${status === "atrisk" ? "primary" : "ghost"}`, type: "button", disabled: short, onclick: c.onBuy },
+    status === "atrisk" ? t.stRescue(num(FREEZE_COST, lang)) : t.freezeBuy(num(FREEZE_COST, lang)));
+
+  return h("div", { class: "result streak-page", dir: c.dir },
+    h("div", { class: "res-body" },
+      h("div", { class: `st-flame${lit ? " lit" : ""}`, "aria-hidden": "true" }, icon("flame", 132, lit ? "var(--flame-d)" : "var(--lock-ic)", lit ? "var(--flame)" : "var(--lock)")),
+      h("div", { class: "st-count" }, num(count, lang)),
+      h("h1", {}, t.stDays(count)),
+      h("p", { class: "lead" }, note),
+      week,
+      h("div", { class: "res-chips" },
+        h("span", { class: "chip" }, `❄ ${t.freezeHave(num(freezes, lang))}`),
+        h("span", { class: "chip" }, icon("gem", 18, "var(--primary-d)", "var(--primary-soft)"), num(gems, lang)),
+        h("span", { class: "chip gold" }, `${t.bestStreak}: ${num(Math.max(me.user.best_streak || 0, count), lang)}`)),
+      !full && short ? h("p", { class: "lead small" }, t.stNeed(num(FREEZE_COST - gems, lang))) : null),
+    h("div", { class: "foot col" }, buy,
+      h("button", { class: `btn ${status === "atrisk" ? "ghost" : "primary"}`, type: "button", onclick: c.onClose }, celebrating ? t.cont : t.close)));
+}
 
 // ───────────── شاشة النتيجة ─────────────
 export function resultView(c) {

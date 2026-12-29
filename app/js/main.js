@@ -3,11 +3,12 @@ import { call, isDemo, telegram } from "./api.js";
 import { loadIndex, loadLesson, setContentLang, flattenTrack, lessonOfQuestion, unitTestQuestions, finalExamQuestions, placementPlan, placementOutcome } from "./content.js";
 import { runPlayer } from "./player.js";
 import { dailyQuestions } from "./content.js";
-import { homeView, reviewView, progressView, meView, onboardingView, resultView, placementResultView, navView, errorView, shareSheet } from "./views.js";
+import { homeView, reviewView, progressView, meView, onboardingView, resultView, placementResultView, streakView, navView, errorView, shareSheet } from "./views.js";
 import { badgesView, celebrateView } from "./badges.js";
 import { BADGE_GEMS } from "./shared/gamify.js";
 import { T } from "./i18n.js";
 import { h, localDate } from "./util.js";
+import { streakStatus } from "./shared/engine.js";
 import { play, initSound, soundOn, setSound, ambient, setAmbient } from "./sound.js";
 
 const S = { me: null, index: null, tab: "home", busy: false };
@@ -83,7 +84,7 @@ function nodesWithState() {
 
 // ───────────── العرض ─────────────
 function ctx() {
-  const base = { t: t(), lang: lang(), me: S.me, build: S.index?.build, isDemo, tab: S.tab, onTab: (id) => { S.tab = id; render(); } };
+  const base = { t: t(), lang: lang(), me: S.me, onStreak: () => showStreak(), build: S.index?.build, isDemo, tab: S.tab, onTab: (id) => { S.tab = id; render(); } };
   if (!S.me.user.track) return base;
   return {
     ...base, track: trackObj(), nodes: nodesWithState(),
@@ -120,8 +121,6 @@ function showError(retry) {
 
 // ───────────── الإعدادات ─────────────
 async function saveSettings(patch) {
-  // لا يستطيع البوت إرسال التذكير دون إذن المراسلة
-  if (Number.isInteger(patch.reminder_hour)) { try { telegram?.requestWriteAccess?.(); } catch { /* نسخ قديمة */ } }
   if (patch.track && !("ui_lang" in patch)) patch = { ...patch, ui_lang: patch.track !== "learner" ? "ar" : learnerLang() };
   try {
     const r = await call("/api/settings", { ...patch, today: today() });
@@ -187,7 +186,44 @@ function openShare() {
 const playerBase = () => ({ t: t(), dir: S.me.user.track !== "learner" ? "rtl" : "ltr", haptic, confirmLeave, toast,
   onReport: async (q, kind, note) => { const r = await call("/api/report", { questionId: q.id, kind, note, lang: lang(), today: today() }); await celebrate(r.award); } });
 
-const adoptMe = (r) => { S.me = { user: r.user, progress: r.progress, dueCount: r.dueCount, gamify: r.gamify }; };
+const adoptMe = (r) => {
+  // أول نشاط في اليوم → نعرض صفحة السلسلة بعد شاشة النتيجة
+  if (S.me && r.user.last_active_date === today() && S.me.user.last_active_date !== today()) S.streakDue = true;
+  S.me = { user: r.user, progress: r.progress, dueCount: r.dueCount, gamify: r.gamify };
+};
+
+// ───────────── صفحة السلسلة ─────────────
+function showStreak(celebrating = false) {
+  if (document.querySelector(".streak-page")) return Promise.resolve();
+  return new Promise((resolve) => {
+    let el;
+    const close = () => { el.remove(); document.body.classList.remove("no-scroll"); resolve(); };
+    const draw = () => {
+      const next = streakView({ t: t(), lang: lang(), dir: playerBase().dir, me: S.me, today: today(), celebrating, onClose: close,
+        onBuy: async () => { await onBuyFreeze(); draw(); } });
+      if (el) el.replaceWith(next); else $("overlay").append(next);
+      el = next;
+      document.body.classList.add("no-scroll");
+    };
+    play(celebrating ? "unlock" : "open");
+    if (celebrating) haptic("success");
+    draw();
+  });
+}
+async function flushStreak() {
+  if (!S.streakDue) return;
+  S.streakDue = false;
+  await showStreak(true);
+}
+/** عند فتح التطبيق: إن فاته أمس ننبهه مرة واحدة في اليوم وهو ما زال يستطيع إنقاذ السلسلة */
+async function warnStreak() {
+  const u = S.me?.user;
+  if (!u?.track) return;
+  const { status, count } = streakStatus(u.streak, u.last_active_date, S.me.gamify?.freezes || 0, today());
+  if ((status !== "atrisk" && status !== "protected") || count < 2) return;
+  try { if (localStorage.getItem("ta3lam.streakWarn") === today()) return; localStorage.setItem("ta3lam.streakWarn", today()); } catch { /* بلا تخزين */ }
+  await showStreak();
+}
 
 /** يعرض شاشات الاحتفال بالأوسمة الجديدة ثم الرتبة الجديدة */
 async function celebrate(award) {
@@ -256,6 +292,7 @@ async function playLesson(lessonId, title) {
     const all = [...lesson.practice, ...lesson.quiz];
     const weak = r.wrongIds.map((id) => all.find((q) => q.id === id)).filter(Boolean);
     const action = await showResult({ decision: resp.decision, xp: resp.xp, gems: resp.award?.gained, streak: resp.streak, correct: r.correct, total: r.total }, { weak });
+    await flushStreak();
     if (action === "retry") mode = "quiz";
     else if (action === "study") mode = "full";
     else return;
@@ -270,6 +307,7 @@ async function playUnitTest(n) {
     const resp = await submit(n.id, r);
     const weak = r.wrongIds.map((id) => questions.find((q) => q.id === id)).filter(Boolean);
     const action = await showResult({ decision: resp.decision, xp: resp.xp, gems: resp.award?.gained, streak: resp.streak, correct: r.correct, total: r.total }, { weak });
+    await flushStreak();
     if (action === "home") return;
   }
 }
@@ -315,6 +353,7 @@ async function startReview() {
     adoptMe(resp);
     await celebrate(resp.award);
     await showResult({ decision: "pass", xp: resp.xp, gems: resp.award?.gained, streak: resp.user.streak, correct: r.correct, total: r.total, weak: [] });
+    await flushStreak();
   } catch (e) {
     console.error(e);
     toast(t().loadError);
@@ -348,6 +387,7 @@ async function startDaily() {
     adoptMe(resp);
     await celebrate(resp.award);
     await showResult({ decision: "pass", xp: resp.xp, gems: resp.award?.gained, streak: resp.user.streak, correct: r.correct, total: r.total, weak: [] });
+    await flushStreak();
   } catch (e) {
     console.error(e);
     toast(t().loadError);
@@ -363,6 +403,7 @@ async function boot() {
     S.index = index;
     S.me = me;
     render();
+    warnStreak();
   } catch (e) {
     console.error(e);
     S.me ??= { user: { ui_lang: "ar", theme: "warm" }, progress: [], dueCount: 0 };

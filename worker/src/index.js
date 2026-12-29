@@ -82,7 +82,7 @@ const saveG = (env, tgId, g) => env.DB.prepare(
 const cleanHour = (h) => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : null);
 
 async function snapshot(env, tgId, today) {
-  const user = await env.DB.prepare("SELECT tg_id, first_name, track, ui_lang, theme, xp, streak, best_streak, last_active_date, reminder_hour FROM users WHERE tg_id = ?").bind(tgId).first();
+  const user = await env.DB.prepare("SELECT tg_id, first_name, track, ui_lang, theme, xp, streak, best_streak, last_active_date FROM users WHERE tg_id = ?").bind(tgId).first();
   if (user && user.track === "bridge") { user.track = "native"; await env.DB.prepare("UPDATE users SET track = 'native' WHERE tg_id = ?").bind(tgId).run(); }
   const prog = await env.DB.prepare("SELECT lesson_id, best_score, status, attempts FROM progress WHERE tg_id = ?").bind(tgId).all();
   const due = await env.DB.prepare("SELECT COUNT(*) AS n FROM reviews WHERE tg_id = ? AND due_date <= ?").bind(tgId, today).first();
@@ -173,9 +173,6 @@ const routes = {
     if (TRACKS.includes(b.track)) { sets.push("track = ?"); vals.push(b.track); }
     if (LANGS.includes(b.ui_lang)) { sets.push("ui_lang = ?"); vals.push(b.ui_lang); }
     if (THEMES.includes(b.theme)) { sets.push("theme = ?"); vals.push(b.theme); }
-    if (b.reminder_hour === null || (Number.isInteger(b.reminder_hour) && b.reminder_hour >= 0 && b.reminder_hour <= 23)) {
-      sets.push("reminder_hour = ?"); vals.push(b.reminder_hour);
-    }
     if (sets.length) await env.DB.prepare(`UPDATE users SET ${sets.join(", ")} WHERE tg_id = ?`).bind(...vals, tg.id).run();
     return snapshot(env, tg.id, cleanToday(b.today));
   },
@@ -300,28 +297,6 @@ async function handleUpdate(env, update) {
   await tgApi(env, "sendMessage", { chat_id: msg.chat.id, text: WELCOME, reply_markup: open });
 }
 
-async function sendReminders(env) {
-  const now = new Date();
-  const hour = now.getUTCHours();
-  const today = now.toISOString().slice(0, 10);
-  const rows = await env.DB.prepare(
-    `SELECT tg_id, streak, last_active_date FROM users
-     WHERE reminder_hour = ? AND (last_active_date IS NULL OR last_active_date < ?)
-       AND (last_reminded_date IS NULL OR last_reminded_date < ?) LIMIT 45` // الخطة المجانية: ٥٠ طلبًا خارجيًا كحد أقصى للتشغيلة
-  ).bind(hour, today, today).all();
-  for (const u of rows.results || []) {
-    const text = u.streak > 1
-      ? `سلسلتك ${u.streak} أيام 🔥 درس قصير اليوم يحافظ عليها!`
-      : "وقت درس «تَعلّمْ» اليومي 🌿 خمس دقائق فقط.";
-    const res = await tgApi(env, "sendMessage", {
-      chat_id: u.tg_id, text,
-      reply_markup: { inline_keyboard: [[{ text: "افتح التطبيق", web_app: { url: env.APP_URL } }]] },
-    });
-    await env.DB.prepare("UPDATE users SET last_reminded_date = ?, reminder_hour = CASE WHEN ? THEN reminder_hour ELSE NULL END WHERE tg_id = ?")
-      .bind(today, res && res.error_code === 403 ? 0 : 1, u.tg_id).run(); // نوقف التذكير فقط لمن حظر البوت (403) لا للأعطال المؤقتة
-  }
-}
-
 // ---------- نقطة الدخول ----------
 export default {
   async fetch(req, env) {
@@ -380,7 +355,6 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(sendReminders(env));
     ctx.waitUntil(sendReportDigest(env, new Date().getUTCHours()));
   },
 };

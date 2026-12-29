@@ -98,7 +98,7 @@ test("API: مستخدم جديد → إعدادات → درس ناجح → مر
   assert.equal(r.status, 200);
   assert.equal(r.data.user.xp, 0);
 
-  r = await call(env, "/api/settings", { track: "native", theme: "night", reminder_hour: 18, today });
+  r = await call(env, "/api/settings", { track: "native", theme: "night", today });
   assert.equal(r.data.user.track, "native");
   assert.equal(r.data.user.theme, "night");
   r = await call(env, "/api/settings", { track: "hacker", theme: "<script>", today });
@@ -300,4 +300,15 @@ test("API: الأوسمة تصل في الرد وتُحفظ للمستخدم", a
   r = await call(env, "/api/shop/freeze", { today }); assert.equal(r.data.result, "gems");
   r = await call(env, "/api/report", { questionId: "nt-l1-u1-01_q1", kind: "typo", today });
   assert.ok(r.data.award.newBadges.includes("eagle"));
+});
+
+test("streakStatus: الحالات", async () => {
+  const { streakStatus } = await import("../src/engine.js");
+  const s = (last, f = 0) => streakStatus(5, last, f, "2026-12-27").status;
+  assert.equal(s("2026-12-27"), "done");
+  assert.equal(s("2026-12-26"), "pending");
+  assert.equal(s("2026-12-25"), "atrisk");
+  assert.equal(s("2026-12-25", 1), "protected");
+  assert.equal(s("2026-12-24", 2), "broken");
+  assert.equal(s(null), "new");
 });

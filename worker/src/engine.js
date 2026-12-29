@@ -37,6 +37,18 @@ export function updateStreak(prevStreak, lastDate, today) {
   return 1;
 }
 
+/** حالة السلسلة الآن (للعرض): المخزّن لا يتغير إلا عند النشاط، فقد تكون السلسلة انقطعت دون أن يُحدَّث.
+ * done: تعلّم اليوم · pending: بانتظار درس اليوم · protected: فاته أمس وإجازته ستحميه إن تعلّم اليوم
+ * atrisk: فاته أمس ولا إجازة (يمكن شراؤها اليوم) · broken: انقطعت · new: لم يبدأ */
+export function streakStatus(streak, lastDate, freezes, today) {
+  if (!lastDate || !streak) return { status: "new", count: 0 };
+  const gap = Math.round((Date.parse(today) - Date.parse(lastDate)) / 86400000);
+  if (gap <= 0) return { status: "done", count: streak };
+  if (gap === 1) return { status: "pending", count: streak };
+  if (gap === 2) return { status: freezes > 0 ? "protected" : "atrisk", count: streak };
+  return { status: "broken", count: 0 };
+}
+
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const isId = (s) => typeof s === "string" && ID_RE.test(s);
 

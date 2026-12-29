@@ -312,3 +312,17 @@ html[dir="rtl"] .bubble::before { transform: rotate(-45deg); }
 .daily-card { width: 100%; max-width: 420px; margin-top: 18px; padding: 16px; border-radius: 20px; border: 2px solid var(--line); background: var(--card); display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .daily-card h2 { margin: 0; }
 .daily-card .lead { margin: 0; }
+
+/* صفحة السلسلة */
+.stat-btn { border: none; background: none; padding: 0; font: inherit; color: inherit; min-height: 36px; }
+.streak-page .res-body { overflow-y: auto; }
+.st-flame.lit { animation: flame 1.4s ease-in-out infinite; transform-origin: 50% 90%; filter: drop-shadow(0 0 18px var(--flame)); }
+@keyframes flame { 50% { transform: scale(1.07) rotate(-2deg); } }
+.st-count { font-size: 64px; font-weight: 800; line-height: 1; color: var(--flame-d); }
+.st-week { display: flex; gap: 8px; justify-content: center; margin: 14px 0; }
+.st-day { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.st-day small { color: var(--muted); font-weight: 700; }
+.st-day i { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-style: normal; font-weight: 800; }
+.st-day.on i { background: var(--flame); border-color: var(--flame-d); color: #fff; }
+.st-day.ice i { background: #cfe8ff; border-color: #5b9bd5; color: #1d4e89; }
+.st-day.today i { outline: 3px solid var(--gold); outline-offset: 2px; }

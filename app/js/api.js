@@ -27,7 +27,7 @@ export async function call(path, payload = {}) {
 // ───────────── الوضع التجريبي (نفس منطق الخادم، لكن في localStorage) ─────────────
 const KEY = "ta3lam.demo.v1";
 const blank = () => ({
-  user: { tg_id: 0, first_name: tgUser?.first_name || "", track: null, ui_lang: "ar", theme: "warm", xp: 0, streak: 0, best_streak: 0, last_active_date: null, reminder_hour: null },
+  user: { tg_id: 0, first_name: tgUser?.first_name || "", track: null, ui_lang: "ar", theme: "warm", xp: 0, streak: 0, best_streak: 0, last_active_date: null },
   progress: {}, reviews: {}, g: null,
 });
 function load() { try { return { ...blank(), ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return blank(); } }
